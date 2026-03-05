@@ -1,0 +1,102 @@
+groups:
+  - name: claude_code_usage_alerts
+    rules:
+      # 5-Hour Rolling Limit Alerts
+      - alert: ClaudeCodeUsage5hWarning
+        expr: claude_code_usage_utilization{limit="5h_rolling"} > 70
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Claude Code 5-hour limit at {{ $value | printf \"%.0f\" }}%"
+          description: "5-hour rolling usage is above 70%. Consider slowing down or switching to lighter models."
+
+      - alert: ClaudeCodeUsage5hCritical
+        expr: claude_code_usage_utilization{limit="5h_rolling"} > 85
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Claude Code 5-hour limit at {{ $value | printf \"%.0f\" }}%"
+          description: "5-hour rolling usage is above 85%. You may hit the limit soon. Switch to Haiku or wait for reset."
+
+      - alert: ClaudeCodeUsage5hExhausted
+        expr: claude_code_usage_utilization{limit="5h_rolling"} > 95
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Claude Code 5-hour limit nearly exhausted ({{ $value | printf \"%.0f\" }}%)"
+          description: "5-hour limit is nearly exhausted. You will be rate limited. Wait for reset or use API key."
+
+      # 7-Day All Models Alerts
+      - alert: ClaudeCodeUsage7dWarning
+        expr: claude_code_usage_utilization{limit="7d_all_models"} > 70
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Claude Code weekly limit at {{ $value | printf \"%.0f\" }}%"
+          description: "Weekly usage across all models is above 70%. Pace your usage for the rest of the week."
+
+      - alert: ClaudeCodeUsage7dCritical
+        expr: claude_code_usage_utilization{limit="7d_all_models"} > 85
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Claude Code weekly limit at {{ $value | printf \"%.0f\" }}%"
+          description: "Weekly usage is above 85%. Consider using API key for remaining work this week."
+
+      # 7-Day Sonnet-Only Alerts
+      - alert: ClaudeCodeUsage7dSonnetWarning
+        expr: claude_code_usage_utilization{limit="7d_sonnet"} > 70
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Claude Code weekly Sonnet limit at {{ $value | printf \"%.0f\" }}%"
+          description: "Weekly Sonnet-specific usage is above 70%. Consider using Opus or Haiku instead."
+
+      # High Burn Rate Alert
+      - alert: ClaudeCodeHighBurnRate
+        expr: deriv(claude_code_usage_utilization{limit="5h_rolling"}[10m]) * 3600 > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High Claude Code consumption rate: {{ $value | printf \"%.1f\" }}%/hour"
+          description: "You are consuming limits at {{ $value | printf \"%.1f\" }}% per hour. Consider slowing down or switching to lighter models."
+
+      # Low Cache Efficiency Alert
+      - alert: ClaudeCodeLowCacheEfficiency
+        expr: >
+          (sum(claude_code_token_usage_tokens_total{type="cacheRead"})
+          / (sum(claude_code_token_usage_tokens_total{type="cacheRead"}) + sum(claude_code_token_usage_tokens_total{type="input"})))
+          < 0.5
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: "Low cache efficiency: {{ $value | humanizePercentage }}"
+          description: "Cache hit ratio is below 50%. Try to keep sessions longer and avoid restarts to improve efficiency."
+
+      # Usage Exporter Down
+      - alert: ClaudeCodeUsageExporterDown
+        expr: claude_code_usage_scrape_success == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Claude Code usage exporter failing"
+          description: "The usage limits exporter is not able to fetch data from Anthropic API. Check credentials."
+
+      # No Recent API Activity
+      - alert: ClaudeCodeNoActivity
+        expr: increase(claude_code_api_requests_total[30m]) == 0
+        for: 30m
+        labels:
+          severity: info
+        annotations:
+          summary: "No Claude Code API activity in 30 minutes"
+          description: "No API requests detected in the last 30 minutes. This is informational only."

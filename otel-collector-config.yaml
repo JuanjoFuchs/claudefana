@@ -1,0 +1,159 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+connectors:
+  # Count connector - creates counter metrics from logs
+  count:
+    logs:
+      claude_code_api_requests_total:
+        description: "Total Claude Code API requests"
+        conditions:
+          - 'attributes["event.name"] == "api_request"'
+        attributes:
+          - key: model
+          - key: session.id
+          - key: user.email
+
+      claude_code_tool_calls_total:
+        description: "Total tool invocations"
+        conditions:
+          - 'attributes["event.name"] == "tool_result"'
+        attributes:
+          - key: tool_name
+          - key: session.id
+
+      claude_code_user_prompts_total:
+        description: "Total user prompts submitted"
+        conditions:
+          - 'attributes["event.name"] == "user_prompt"'
+        attributes:
+          - key: session.id
+
+  # Signal-to-metrics connector - extracts numeric values from log attributes
+  # Note: Claude Code exports values as strings, so we use Double() to parse them
+  signaltometrics:
+    logs:
+      # Cost tracking (cumulative sum)
+      - name: claude_code_cost_usd_total
+        description: "Total cost in USD"
+        sum:
+          value: Double(attributes["cost_usd"])
+        attributes:
+          - key: model
+          - key: user.email
+        conditions:
+          - 'attributes["event.name"] == "api_request"'
+
+      # Input tokens (cumulative sum)
+      - name: claude_code_input_tokens_total
+        description: "Total input tokens"
+        sum:
+          value: Double(attributes["input_tokens"])
+        attributes:
+          - key: model
+        conditions:
+          - 'attributes["event.name"] == "api_request"'
+
+      # Output tokens (cumulative sum)
+      - name: claude_code_output_tokens_total
+        description: "Total output tokens"
+        sum:
+          value: Double(attributes["output_tokens"])
+        attributes:
+          - key: model
+        conditions:
+          - 'attributes["event.name"] == "api_request"'
+
+      # Cache read tokens (cumulative sum)
+      - name: claude_code_cache_read_tokens_total
+        description: "Total cache read tokens"
+        sum:
+          value: Double(attributes["cache_read_tokens"])
+        attributes:
+          - key: model
+        conditions:
+          - 'attributes["event.name"] == "api_request"'
+
+      # Cache creation tokens (cumulative sum)
+      - name: claude_code_cache_creation_tokens_total
+        description: "Total cache creation tokens"
+        sum:
+          value: Double(attributes["cache_creation_tokens"])
+        attributes:
+          - key: model
+        conditions:
+          - 'attributes["event.name"] == "api_request"'
+
+      # Duration (gauge - latest value)
+      - name: claude_code_request_duration_ms
+        description: "Request duration in milliseconds"
+        gauge:
+          value: Double(attributes["duration_ms"])
+        attributes:
+          - key: model
+        conditions:
+          - 'attributes["event.name"] == "api_request"'
+
+processors:
+  batch:
+    timeout: 5s
+    send_batch_size: 100
+
+  resource:
+    attributes:
+      - key: service.name
+        value: "claude-code"
+        action: upsert
+
+  # Memory limiter to prevent OOM
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+
+  # Convert delta to cumulative for Prometheus compatibility
+  deltatocumulative:
+    max_stale: 10m
+    max_streams: 10000
+
+exporters:
+  # Prometheus exporter for metrics
+  prometheus:
+    endpoint: "0.0.0.0:8889"
+    namespace: ""
+    send_timestamps: true
+    metric_expiration: 5m
+    enable_open_metrics: true
+    resource_to_telemetry_conversion:
+      enabled: true
+
+  # Forward logs to Loki
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+
+  # Debug exporter
+  debug:
+    verbosity: basic
+
+service:
+  telemetry:
+    logs:
+      level: info
+
+  pipelines:
+    # Logs pipeline - receives logs, forwards to Loki and metric connectors
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [otlphttp/loki, count, signaltometrics, debug]
+
+    # Metrics pipeline - receives converted metrics from connectors AND native OTLP metrics
+    metrics:
+      receivers: [otlp, count, signaltometrics]
+      processors: [deltatocumulative, batch]
+      exporters: [prometheus, debug]
