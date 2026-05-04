@@ -220,7 +220,7 @@ For organization-level dashboards with team breakdowns, department rollups, and 
 - Jira + Tempo integration — issues resolved, story points, time tracking correlation
 - Org hierarchy tree panel — rollup cost and activity by manager chain
 - 40+ panel dashboard with Organization and Jira correlation rows
-- Kubernetes deployment manifests
+- Kustomize manifests for Kubernetes deployment
 
 ## Contributing
 

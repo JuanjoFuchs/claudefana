@@ -136,6 +136,14 @@ exporters:
   otlphttp/loki:
     endpoint: http://loki:3100/otlp
 
+  # Fan-out to a remote OTEL Collector (e.g., a central in-cluster collector
+  # in EKS/GKE/AKS). Operators set REMOTE_OTLP_ENDPOINT in their environment;
+  # the local-only docker-compose path leaves it unset, in which case the
+  # collector logs a config error on startup and operators must either set it
+  # or remove `otlp_http/remote` from the pipeline `exporters:` list below.
+  otlp_http/remote:
+    endpoint: ${env:REMOTE_OTLP_ENDPOINT}
+
   # Debug exporter
   debug:
     verbosity: basic
@@ -150,10 +158,10 @@ service:
     logs:
       receivers: [otlp]
       processors: [memory_limiter, resource, batch]
-      exporters: [otlphttp/loki, count, signaltometrics, debug]
+      exporters: [otlphttp/loki, otlp_http/remote, count, signaltometrics, debug]
 
     # Metrics pipeline - receives converted metrics from connectors AND native OTLP metrics
     metrics:
       receivers: [otlp, count, signaltometrics]
       processors: [deltatocumulative, batch]
-      exporters: [prometheus, debug]
+      exporters: [prometheus, otlp_http/remote, debug]
